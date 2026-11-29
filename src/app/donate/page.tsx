@@ -1,23 +1,18 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Heart, ArrowLeft, CheckCircle, Sparkles } from "lucide-react";
+import { Heart, ArrowLeft, CheckCircle, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
 import Navbar from "@/components/layout/Navbar";
 import SiteFooter from "@/components/layout/SiteFooter";
 import confetti from "canvas-confetti";
 
-declare global {
-  interface Window {
-    Razorpay: any;
-  }
-}
-
 export default function DonatePage() {
   const [loading, setLoading] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [showQRModal, setShowQRModal] = useState(false);
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -25,20 +20,6 @@ export default function DonatePage() {
     amount: "",
     campaign: "General Donation",
   });
-
-  useEffect(() => {
-    // Load Razorpay script
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.async = true;
-    document.body.appendChild(script);
-
-    return () => {
-      if (document.body.contains(script)) {
-        document.body.removeChild(script);
-      }
-    };
-  }, []);
 
   const triggerConfetti = () => {
     const duration = 3 * 1000;
@@ -71,93 +52,38 @@ export default function DonatePage() {
     }, 250);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
+    setShowQRModal(true);
+  };
 
+  const handlePaymentDone = async () => {
+    setShowQRModal(false);
+
+    // Save donation record to database
     try {
-      // Create Razorpay order
-      const orderResponse = await fetch("/api/razorpay/create-order", {
+      await fetch("/api/donations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: formData.amount }),
-      });
-
-      const orderData = await orderResponse.json();
-
-      if (!orderData.success) {
-        alert("Failed to create order");
-        setLoading(false);
-        return;
-      }
-
-      // Initialize Razorpay
-      const options = {
-        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
-        amount: orderData.order.amount,
-        currency: orderData.order.currency,
-        name: "Rescue Routes",
-        description: `Donation for ${formData.campaign}`,
-        order_id: orderData.order.id,
-        handler: async function (response: any) {
-          // Verify payment
-          const verifyResponse = await fetch("/api/razorpay/verify-payment", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-              donorData: formData,
-            }),
-          });
-
-          const verifyData = await verifyResponse.json();
-
-          if (verifyData.success) {
-            setShowSuccessModal(true);
-            triggerConfetti();
-            setTimeout(() => {
-              window.location.href = "/";
-            }, 5000);
-          } else {
-            alert("Payment verification failed");
-          }
-          setLoading(false);
-        },
-        prefill: {
-          name: formData.name,
+        body: JSON.stringify({
+          donorName: formData.name,
           email: formData.email,
-          contact: formData.phone,
-        },
-        method: {
-          upi: true,
-          card: true,
-          netbanking: true,
-          wallet: true,
-        },
-        theme: {
-          color: "#F97316",
-        },
-        modal: {
-          ondismiss: function() {
-            setLoading(false);
-          }
-        }
-      };
-
-      const razorpay = new window.Razorpay(options);
-      razorpay.open();
-      
-      razorpay.on("payment.failed", function () {
-        alert("Payment failed. Please try again.");
-        setLoading(false);
+          phone: formData.phone,
+          campaign: formData.campaign,
+          amount: Number(formData.amount),
+          paymentStatus: "Completed",
+          paymentMethod: "upi_qr",
+        }),
       });
-    } catch (error) {
-      console.error("Error processing donation:", error);
-      alert("Error processing donation");
-      setLoading(false);
+    } catch (err) {
+      console.error("Failed to save donation:", err);
     }
+
+    setShowSuccessModal(true);
+    triggerConfetti();
+    setTimeout(() => {
+      window.location.href = "/";
+    }, 5000);
   };
 
   return (
@@ -315,8 +241,7 @@ export default function DonatePage() {
 
                 <button
                   type="submit"
-                  disabled={loading}
-                  className="w-full bg-primary hover:bg-orange-600 text-white font-poppins font-bold text-lg py-4 rounded-lg transition-all disabled:opacity-50 flex items-center justify-center gap-3 shadow-lg hover:shadow-xl"
+                  className="w-full bg-primary hover:bg-orange-600 text-white font-poppins font-bold text-lg py-4 rounded-lg transition-all flex items-center justify-center gap-3 shadow-lg hover:shadow-xl"
                 >
                   {loading ? "Processing..." : "Proceed to Payment"}
                   <Heart className="w-6 h-6" fill="currentColor" />
@@ -332,12 +257,78 @@ export default function DonatePage() {
               className="mt-8 text-center"
             >
               <p className="font-poppins text-sm text-gray-500">
-                🔒 Secure payment powered by Razorpay
+                🔒 Secure UPI payment via QR code
               </p>
             </motion.div>
 
           </div>
         </section>
+
+        {/* QR Code Modal */}
+        <AnimatePresence>
+          {showQRModal && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+            >
+              <motion.div
+                initial={{ scale: 0.8, opacity: 0, y: 30 }}
+                animate={{ scale: 1, opacity: 1, y: 0 }}
+                exit={{ scale: 0.8, opacity: 0 }}
+                transition={{ type: "spring", duration: 0.4 }}
+                className="bg-white rounded-3xl shadow-2xl max-w-sm w-full relative flex flex-col max-h-[90vh]"
+              >
+                {/* Close button */}
+                <button
+                  onClick={() => setShowQRModal(false)}
+                  className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 transition-colors z-10"
+                >
+                  <X className="w-6 h-6" />
+                </button>
+
+                {/* Scrollable body */}
+                <div className="overflow-y-auto px-6 pt-6 pb-6 text-center flex flex-col items-center">
+                  <div className="inline-flex items-center gap-2 bg-primary/10 px-4 py-2 rounded-full mb-3">
+                    <Heart className="w-4 h-4 text-primary" fill="currentColor" />
+                    <span className="font-fredoka text-primary font-bold">Scan &amp; Pay</span>
+                  </div>
+
+                  <h2 className="font-poetsen text-2xl text-gray-800 mb-1">
+                    Donate <span className="text-primary">₹{formData.amount}</span>
+                  </h2>
+                  <p className="font-poppins text-sm text-gray-500 mb-4">
+                    Scan the QR code using any UPI app to complete your donation
+                  </p>
+
+                  {/* QR Image */}
+                  <div className="border-4 border-primary/20 rounded-2xl overflow-hidden shadow-md mb-3 flex-shrink-0">
+                    <Image
+                      src="/assets/images/payqr.jpeg"
+                      alt="Payment QR Code"
+                      width={200}
+                      height={200}
+                      className="object-contain block"
+                    />
+                  </div>
+
+                  <p className="font-poppins text-xs text-gray-500 mb-5">
+                    Use Google Pay, PhonePe, Paytm, or any UPI app
+                  </p>
+
+                  <button
+                    onClick={handlePaymentDone}
+                    className="w-full bg-primary hover:bg-orange-600 text-white font-poppins font-bold py-3 rounded-xl transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2"
+                  >
+                    <CheckCircle className="w-5 h-5" />
+                    I&apos;ve Completed the Payment
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Success Modal */}
         <AnimatePresence>

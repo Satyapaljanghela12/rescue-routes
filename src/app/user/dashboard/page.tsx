@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ShoppingBag, Package, ShoppingCart, User, LogOut, ChevronRight, Trash2, Plus, Minus, X, ArrowRight, Check } from "lucide-react";
+import { ShoppingBag, Package, ShoppingCart, User, LogOut, ChevronRight, Trash2, Plus, Minus, X, ArrowRight, Check, Heart } from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
 import SiteFooter from "@/components/layout/SiteFooter";
 import Image from "next/image";
@@ -20,9 +20,10 @@ export default function UserDashboard() {
   const router = useRouter();
   const { user, logout, isAuthenticated } = useAuth();
   const { cart, addToCart, removeFromCart, updateQuantity, cartTotal, clearCart } = useCart();
-  const [activeTab, setActiveTab] = useState<"products" | "cart" | "orders">("products");
+  const [activeTab, setActiveTab] = useState<"products" | "cart" | "orders" | "donations">("products");
   const [products, setProducts] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
+  const [donations, setDonations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
   const [showModal, setShowModal] = useState(false);
@@ -38,6 +39,7 @@ export default function UserDashboard() {
     }
     fetchProducts();
     fetchOrders();
+    fetchDonations();
   }, [isAuthenticated]);
 
   const fetchProducts = async () => {
@@ -65,6 +67,20 @@ export default function UserDashboard() {
       }
     } catch (error) {
       console.error("Error fetching orders:", error);
+    }
+  };
+
+  const fetchDonations = async () => {
+    if (!user?.email) return;
+
+    try {
+      const response = await fetch(`/api/donations?email=${encodeURIComponent(user.email)}`);
+      const data = await response.json();
+      if (data.success) {
+        setDonations(data.donations);
+      }
+    } catch (error) {
+      console.error("Error fetching donations:", error);
     }
   };
 
@@ -164,7 +180,7 @@ export default function UserDashboard() {
 
         {/* Stats Cards */}
         <div className="container mx-auto px-4 -mt-8">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -214,6 +230,25 @@ export default function UserDashboard() {
                 </div>
               </div>
             </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.3 }}
+              className="bg-white rounded-xl p-6 shadow-lg"
+            >
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 bg-red-50 text-red-500 rounded-lg flex items-center justify-center">
+                  <Heart className="w-6 h-6" fill="currentColor" />
+                </div>
+                <div>
+                  <p className="font-poppins text-sm text-gray-600">Total Donated</p>
+                  <p className="font-poppins text-3xl font-bold text-gray-800">
+                    ₹{donations.reduce((sum, d) => sum + (d.amount || 0), 0).toLocaleString()}
+                  </p>
+                </div>
+              </div>
+            </motion.div>
           </div>
         </div>
 
@@ -258,6 +293,17 @@ export default function UserDashboard() {
               >
                 <Package className="w-5 h-5 inline-block mr-2" />
                 My Orders
+              </button>
+              <button
+                onClick={() => setActiveTab("donations")}
+                className={`flex-1 px-6 py-4 font-poppins font-semibold transition-all ${
+                  activeTab === "donations"
+                    ? "bg-primary text-white"
+                    : "text-gray-600 hover:bg-gray-50"
+                }`}
+              >
+                <Heart className="w-5 h-5 inline-block mr-2" />
+                My Donations
               </button>
             </div>
 
@@ -489,6 +535,66 @@ export default function UserDashboard() {
                       >
                         Start Shopping
                       </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Donations Tab */}
+              {activeTab === "donations" && (
+                <div>
+                  {donations.length > 0 ? (
+                    <div className="space-y-4">
+                      {donations.map((donation, index) => (
+                        <motion.div
+                          key={donation._id}
+                          initial={{ opacity: 0, y: 20 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: index * 0.05 }}
+                          className="bg-orange-50 border border-orange-100 rounded-xl p-6"
+                        >
+                          <div className="flex justify-between items-start">
+                            <div>
+                              <div className="flex items-center gap-2 mb-1">
+                                <Heart className="w-4 h-4 text-primary" fill="currentColor" />
+                                <span className="font-poppins text-sm font-semibold text-primary">
+                                  {donation.campaign}
+                                </span>
+                              </div>
+                              <p className="font-poppins text-xs text-gray-500">
+                                {donation.date ? new Date(donation.date).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) : "—"}
+                              </p>
+                            </div>
+                            <div className="text-right">
+                              <p className="font-poppins text-2xl font-bold text-primary">
+                                ₹{Number(donation.amount).toLocaleString()}
+                              </p>
+                              <span className="inline-block mt-1 px-3 py-0.5 rounded-full text-xs font-poppins font-semibold bg-green-100 text-green-700">
+                                {donation.paymentStatus || "Completed"}
+                              </span>
+                            </div>
+                          </div>
+                        </motion.div>
+                      ))}
+
+                      {/* Total */}
+                      <div className="border-t border-gray-200 pt-4 flex justify-between items-center">
+                        <span className="font-poppins text-gray-600 font-semibold">Total Donated</span>
+                        <span className="font-poppins text-2xl font-bold text-primary">
+                          ₹{donations.reduce((sum, d) => sum + (d.amount || 0), 0).toLocaleString()}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-center py-20">
+                      <Heart className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+                      <p className="font-poppins text-gray-500 mb-4">No donations yet</p>
+                      <Link
+                        href="/donate"
+                        className="inline-block bg-primary hover:bg-orange-600 text-white font-poppins font-semibold px-6 py-3 rounded-lg transition-all"
+                      >
+                        Make a Donation
+                      </Link>
                     </div>
                   )}
                 </div>

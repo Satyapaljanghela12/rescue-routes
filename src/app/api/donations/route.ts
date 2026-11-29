@@ -1,12 +1,17 @@
 import { NextResponse } from "next/server";
 import clientPromise from "@/lib/mongodb";
 
-// GET all donations
-export async function GET() {
+// GET all donations (or filter by email)
+export async function GET(request: Request) {
   try {
+    const { searchParams } = new URL(request.url);
+    const email = searchParams.get("email");
+
     const client = await clientPromise;
     const db = client.db("rescue-routes");
-    const donations = await db.collection("donations").find({}).sort({ date: -1 }).toArray();
+
+    const query = email ? { email } : {};
+    const donations = await db.collection("donations").find(query).sort({ date: -1 }).toArray();
     
     return NextResponse.json({ success: true, donations });
   } catch (error) {
@@ -19,7 +24,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { donorName, email, campaign, amount, paymentStatus } = body;
+    const { donorName, email, phone, campaign, amount, paymentStatus, paymentMethod } = body;
 
     if (!donorName || !email || !campaign || !amount) {
       return NextResponse.json({ success: false, error: "Missing required fields" }, { status: 400 });
@@ -31,9 +36,11 @@ export async function POST(request: Request) {
     const donation = {
       donorName,
       email,
+      phone: phone || "",
       campaign,
       amount: Number(amount),
       paymentStatus: paymentStatus || "Completed",
+      paymentMethod: paymentMethod || "upi_qr",
       date: new Date(),
     };
 
